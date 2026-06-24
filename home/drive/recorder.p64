@@ -1,0 +1,214 @@
+picotron cartridge // www.picotron.net
+version 2
+
+:: gfx/
+:: map/
+:: sfx/
+:: main.lua
+--[[pod_format="raw",created="2026-06-24 12:36:16",modified="2026-06-24 14:06:29",revision=235]]
+
+local recording=stat(322)
+if (recording==1) _signal(16) --cancel recording, shouldn't be recording
+
+window{cursor=0}
+local tracks={}
+
+local function empty(p)
+	for j=0, 7 do
+		if (peek(0x30100+p*20+j)!=0) then
+			return false
+		end
+	end
+	return true
+end
+
+function _init()
+	music(-1)
+	
+	local file=fetch("/0.sfx")
+	if (not file) then
+		printh("Failed to fetch .sfx")
+		printh("0.sfx should be present at the root of this folder (with the main.py)")
+		send_message(2,{event="shutdown"})
+	else
+		file:poke(0x30000) --load into default audio address
+		
+		local trackEnds={}
+		
+		--find the tracks in the song
+		--2 == end of a repeat
+		--3 == repeat one pattern
+		--4 == stop
+		for i=0, 127 do
+			local v=peek(0x30100+i*20+8)
+			if (v==2 or v==3 or v==4) then
+				add(trackEnds,i)
+				poke(0x30100+i*20+8,4) --make it a stop
+			end
+		end
+		
+		for i=1, #trackEnds do
+			--loop back until find the start and end of each track
+			local ind=trackEnds[i]
+			local s,e=0,ind
+			while (ind>0) do
+				ind-=1
+				local v=peek(0x30100+ind*20+8)
+				if (v==2 or v==3 or v==4) then --this is the end of a different track
+					s=ind+1
+					break
+				end
+				--check if the pattern is empty, if so, next pattern is start of song
+				if (empty(ind)) then
+					s=ind+1
+					break
+				end
+			end
+			add(tracks,{s,e})
+		end
+	end
+end
+
+local state="select_track"
+local picker=1
+
+local rows=0
+local target=0
+
+local done=false
+
+function _update()
+	if (state=="select_track") then
+		if (btnp(2)) picker-=1
+		if (btnp(3)) picker+=1
+		if (picker==0) picker=#tracks
+		if (picker>#tracks) picker=1
+		
+		if (btnp(4) or #tracks==1) then
+			state="record"
+
+			if (not fstat("/desktop/host")) then
+				_signal(65)
+			end
+			_signal(16)
+			music(tracks[picker][1])
+			rows=(tracks[picker][2]-tracks[picker][1]+1)*64
+		end
+	elseif (not done) then
+		if (stat(466)<=-1) then
+			--music is over
+			if (stat(322)) then
+				if (not fstat("/desktop/host")) then
+					_signal(65)
+				end
+				_signal(16)
+				done=true
+				local list=ls("/desktop/host")
+				target=0
+				for i=1, #list do
+					if (list[i]:ext()=="raw") then --audio files
+						local s=split(list[i],".") --auto nums
+						if (s[1]=="audio") then
+							target=1
+						else
+							s=split(s[1],"_")
+							if (target<s[2]) then
+								target=s[2]
+							end
+						end
+					end
+				end
+				local f="audio.raw"
+				if (target>0) then
+					f="audio_"..target..".raw"
+				end
+				f="/desktop/host/"..f
+				rm("/output.raw")
+				for i=1, 50 do flip() end
+				cp(f,"/output.raw")
+				for i=1, 50 do flip() end
+				rm(f) --do i do this? presumably?
+				rm("/0.sfx")
+				send_message(2,{event="shutdown"})
+			else
+				error("Something went wrong when recording the track.")
+				send_message(2,{event="shutdown"})
+			end
+		end
+	end
+end
+
+function _draw()
+	cls()
+	if (state=="select_track") then
+		print("Select track (patterns)",6)
+		for i=1, #tracks do
+			if (picker==i) then
+				print("> "..tracks[i][1].." -> "..tracks[i][2].." (track "..i..")",7)
+			else
+				print(tracks[i][1].." -> "..tracks[i][2].." (track "..i..")",6)
+			end
+		end
+	else
+		print("Track "..picker.." is being recorded! Hold tight, kay?",0,0,7)
+		
+		local pat=stat(466)
+		
+		local progress=1
+		if (pat>=0) then
+			print("Pattern: "..pat-tracks[picker][1]+1 .."/"..tracks[picker][2]-tracks[picker][1]+1)
+			local row_tick=0
+			local tick_len=1
+			
+			for c=0,7 do
+				row_tick=max(row_tick, stat(400+c,10))
+				tick_len=max(tick_len, stat(400+c,8))
+			end
+			
+			local row=0
+			for c=0,7 do
+				row=max(row, stat(400+c,9))
+			end
+			
+			local frac=row_tick/tick_len
+			
+			local pos_rows=(pat-tracks[picker][1])*64+row+frac
+			progress=mid(0,pos_rows/rows,1)
+		end
+		
+		print(flr(progress*10000)/100 .."%")
+		
+		local w=460
+		local h=10
+		local x,y=10,40
+		rectfill(x,y,x+w,y+h,5)
+		local n=max(1,w*progress)
+		rectfill(x+1,y+1,x+n-1,y+h-1,3)
+	end
+end
+:: .info.pod
+--[[pod,author="Astralsparv",created="2026-05-26 21:14:32",icon=userdata("u8",16,16,"00000000000000000007070000000000000000000000000007000007000000000000000000000000070000070000000000000000000000000600000700000000000000000000000006000700000000000000000000000000070700000000000000000000000007070007000000000000000000000007070007070700000000000000000007070007000700070000000000000000070600060007000007000000000000000706000006070000070000000000000000070600000700070000000000000000000000070707070000000000000000000007070700070000000000000000000000070706000700000000000000000000000007070700000000000000"),modified="2026-06-24 13:51:08",notes="",runtime=27,title="Records tracks of music to .raw",version="1.0",workspaces={{location="main.lua#21",workspace_index=1},{location="gfx/0.gfx#0",workspace_index=2},{location="map/0.map",workspace_index=3}}]]
+:: gfx/.info.pod
+--[[pod,created="2026-05-26 21:14:32",modified="2026-06-24 13:51:08"]]
+:: gfx/0.gfx
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTAxLTE3IDEwOjM1OjQ4Iixtb2RpZmllZD0iMjAyNi0w
+Ni0yNCAxMzo1MTowMyIscmV2aXNpb249NF1dbHo0ALwAAABOMgAA8At7WzBdPXtibXA9cHh1AEMg
+EBAEgB7ADhAOsAQA8AcPFxAOsA0ADsAesB4ADqAeAC6AHgAOAgDwAXAODQANAA4QDmAODRANDhAR
+AIAQDgAOoD6QLioA8wUNAA6wLmAsZmxhZ3M9MCxwYW5feAgA2nk9MCx6b29tPTEyfSx7AC-w8DIA
+-----------------------------------------------------------------9dQPTEyfX0=
+:: map/.info.pod
+--[[pod,created="2026-05-26 21:14:32",modified="2026-06-24 13:51:08"]]
+:: map/0.map
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTAxLTE3IDEwOjM1OjQ4Iixtb2RpZmllZD0iMjAyNi0w
+Ni0yNCAxMjozNDoyMSIscmV2aXNpb249Ml1dbHo0AEwAAABQAAAA8Rx7e2JtcD1weHUATIAgIAD-
+AAD---8DLGhpZGRlbj1mYWxzZSxwYW5feD0wCADSeT0wLHRpbGVfaD0xNgoAEHcKAIB6b29tPTF9
+fQ==
+:: sfx/.info.pod
+--[[pod,created="2026-05-26 21:14:32",modified="2026-06-24 13:51:08"]]
+:: sfx/0.sfx
+b64$LS1bW3BvZCxjcmVhdGVkPSIyMDI1LTA3LTMxIDA4OjMwOjI4Iixtb2RpZmllZD0iMjAyNS0w
+Ny0zMSAwODozMDoyOCIscmV2aXNpb249MF1dbHo0AKAAAAALCgAA-zBweHUAAygAAAQABA9AEAIO
+AAGgASACoA4ADxAADfDKAQIDQA8PkAQFBgdADJAICQoLQAyQDwwPDQ8ODEAM8P8BAOv-J6oBEAYP
+MBABIAEgAfAAAhACDhABIA8hIAEwD0Dwww8oD--wxg-4Cg--D4AP9w8NAfAJARAGDjAA------_9
+H-8BAKzPyA9AAA8QQP--sPD-AQD-6lD-----KQ==
+:: [eoc]

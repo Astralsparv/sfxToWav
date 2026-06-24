@@ -1,0 +1,1 @@
+--[[pod,file_item={["drive.loc"]={x=-23,y=17},["readme.txt"]={x=-21,y=66},["recorder.p64"]={x=5,y=118}},modified="2026-06-24 13:44:44"]]
