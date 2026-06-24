@@ -4,6 +4,8 @@
 
 This converts Picotron's `sfx` format to `wav` files (for music/patterns).
 
+Shouldn't be too hard to update it for just sfx(n), if that's wanted - shoot me a message and I'll update it when I can
+
 ## Requirements
 
 * Picotron
